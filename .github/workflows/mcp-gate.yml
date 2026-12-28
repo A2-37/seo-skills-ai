@@ -1,0 +1,57 @@
+name: MCP Gate CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-gate:
+    name: Streamable HTTP MCP Gate (xAI)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Start Streamable HTTP MCP server
+        shell: bash
+        run: |
+          python scripts/mcp_server.py --http --host 127.0.0.1 --port 8765 > /tmp/mcp_server.log 2>&1 &
+          echo "MCP_SERVER_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 40); do
+            if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=1)" >/dev/null 2>&1; then
+              echo "MCP server ready"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat /tmp/mcp_server.log
+          exit 1
+
+      - name: Audit Streamable HTTP MCP endpoint with mcp-gate
+        uses: onlineopti/mcp-gate@602ff146ac5e79a7949764d7b914d5a6efbe69bd # v0.5.0
+        with:
+          http: "http://127.0.0.1:8765/mcp"
+          provider: "xai"
+          fail-on: "warn"
+          check-determinism: "true"
+          mcp-gate-version: "0.5.0"
+
+      - name: Stop Streamable HTTP MCP server
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${MCP_SERVER_PID:-}" ]]; then
+            kill "$MCP_SERVER_PID" 2>/dev/null || true
+          fi
