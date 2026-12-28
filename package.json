@@ -1,6 +1,6 @@
 {
   "name": "@seoskillsai/cli",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "SEO Skills: Universal AI SEO Agent and Technical Optimization Suite across Claude Code, Antigravity, Cursor, Windsurf, Copilot, ChatGPT, and Cline.",
   "type": "module",
   "main": "packages/cli/index.mjs",

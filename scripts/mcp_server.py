@@ -18,6 +18,8 @@ from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from pathlib import Path
+import re
 import sys
 import threading
 from typing import Any
@@ -43,11 +45,46 @@ SUPPORTED_PROTOCOL_VERSIONS = (
     "2025-03-26",
     "2024-11-05",
 )
-SERVER_INFO = {"name": "seoskillsai", "version": "1.4.0"}
+SERVER_INFO = {"name": "seoskillsai", "version": "1.5.0"}
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MAX_HTTP_BODY_BYTES = 1_048_576
 MAX_SESSIONS = 1_000
+
+SKILLS_ROOT = (Path(__file__).resolve().parents[1] / "skills").resolve()
+SKILL_URI_PREFIX = "seoskills://skills/"
+SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+PROMPTS = [
+    {
+        "name": "seo_full_audit",
+        "description": "Run a full technical, E-E-A-T, schema, and GEO audit using the seo_audit tool.",
+        "arguments": [
+            {"name": "url", "description": "Public http(s) URL to audit", "required": True}
+        ],
+    },
+    {
+        "name": "seo_schema_review",
+        "description": "Validate JSON-LD structured data for 2026 Schema.org compliance using seo_schema.",
+        "arguments": [
+            {"name": "schema_json", "description": "Raw JSON-LD string to validate", "required": True}
+        ],
+    },
+    {
+        "name": "seo_geo_citability",
+        "description": "Evaluate 130-170 word passage citability and AI search readiness for a public URL.",
+        "arguments": [
+            {"name": "url", "description": "Public http(s) URL to evaluate", "required": True}
+        ],
+    },
+    {
+        "name": "seo_llms_txt",
+        "description": "Review or plan llms.txt, llms-full.txt, and AI crawler directives for a public URL.",
+        "arguments": [
+            {"name": "url", "description": "Public http(s) site URL", "required": True}
+        ],
+    },
+]
 
 TOOLS = [
     {
@@ -170,6 +207,124 @@ def _require_public_url(args: dict) -> str:
     return url.strip()
 
 
+def _extract_frontmatter_description(text: str) -> str:
+    match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---", text)
+    if not match:
+        return ""
+    fm = match.group(1)
+    desc_match = re.search(r"^description:\s*(.+)$", fm, re.MULTILINE)
+    if not desc_match:
+        return ""
+    raw = desc_match.group(1).strip()
+    if (raw.startswith('"') and raw.endswith('"')) or (raw.startswith("'") and raw.endswith("'")):
+        return raw[1:-1].strip()
+    return raw
+
+
+def _list_skill_resources() -> list[dict[str, str]]:
+    if not SKILLS_ROOT.exists():
+        return []
+    resources: list[dict[str, str]] = []
+    for entry in sorted(SKILLS_ROOT.iterdir(), key=lambda p: p.name):
+        if not entry.is_dir() or not SKILL_NAME_RE.match(entry.name):
+            continue
+        skill_file = (entry / "SKILL.md").resolve()
+        try:
+            skill_file.relative_to(SKILLS_ROOT)
+        except ValueError:
+            continue
+        if not skill_file.is_file():
+            continue
+        desc = _extract_frontmatter_description(skill_file.read_text(encoding="utf-8", errors="replace"))
+        resources.append(
+            {
+                "uri": f"{SKILL_URI_PREFIX}{entry.name}",
+                "name": entry.name,
+                "description": desc or f"Agent skill specification for {entry.name}",
+                "mimeType": "text/markdown",
+            }
+        )
+    return resources
+
+
+def _read_skill_resource(uri: Any) -> dict[str, Any]:
+    if not isinstance(uri, str) or not uri.startswith(SKILL_URI_PREFIX):
+        raise ValueError(f"Unsupported resource URI: {uri!r}")
+    skill_name = uri[len(SKILL_URI_PREFIX):]
+    if not SKILL_NAME_RE.match(skill_name):
+        raise ValueError(f"Invalid skill resource name: {skill_name!r}")
+    target = (SKILLS_ROOT / skill_name / "SKILL.md").resolve()
+    try:
+        target.relative_to(SKILLS_ROOT)
+    except ValueError as exc:
+        raise ValueError(f"Invalid skill resource path: {uri!r}") from exc
+    if not target.is_file():
+        raise ValueError(f"Skill resource not found: {uri!r}")
+    return {
+        "contents": [
+            {
+                "uri": uri,
+                "mimeType": "text/markdown",
+                "text": target.read_text(encoding="utf-8", errors="replace"),
+            }
+        ]
+    }
+
+
+def _get_prompt_result(name: Any, args: dict[str, Any]) -> dict[str, Any]:
+    if name == "seo_full_audit":
+        url = args.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Missing required prompt argument: url")
+        text = (
+            f"Run the `seo_audit` tool on {url.strip()}, then read `seoskills://skills/seo-audit` "
+            "if needed. Summarize discipline scores, critical issues, and a prioritized action plan "
+            "with falsifiability checks."
+        )
+        desc = PROMPTS[0]["description"]
+    elif name == "seo_schema_review":
+        schema_json = args.get("schema_json")
+        if not isinstance(schema_json, str) or not schema_json.strip():
+            raise ValueError("Missing required prompt argument: schema_json")
+        text = (
+            "Call `seo_schema` with the following JSON-LD payload and flag any deprecated types "
+            f"or missing required 2026 Schema.org properties:\n\n```json\n{schema_json.strip()}\n```"
+        )
+        desc = PROMPTS[1]["description"]
+    elif name == "seo_geo_citability":
+        url = args.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Missing required prompt argument: url")
+        text = (
+            f"Call `seo_audit` on {url.strip()} and consult `seoskills://skills/seo-geo`. Evaluate "
+            "130-170 word self-contained answer passages, entity attribution density, and AI overview "
+            "citability improvements."
+        )
+        desc = PROMPTS[2]["description"]
+    elif name == "seo_llms_txt":
+        url = args.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Missing required prompt argument: url")
+        text = (
+            f"Consult `seoskills://skills/seo-llms-txt` and `seoskills://skills/seo-robots-ai`, "
+            f"then audit {url.strip()} using `seo_audit`. Propose an `llms.txt` outline and explicit "
+            "AI crawler policies for GPTBot, ClaudeBot, and Google-Extended."
+        )
+        desc = PROMPTS[3]["description"]
+    else:
+        raise ValueError(f"Unknown prompt: {name!r}")
+
+    return {
+        "description": desc,
+        "messages": [
+            {
+                "role": "user",
+                "content": {"type": "text", "text": text},
+            }
+        ],
+    }
+
+
 def handle_request(req):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
@@ -186,7 +341,11 @@ def handle_request(req):
             "id": req_id,
             "result": {
                 "protocolVersion": negotiated,
-                "capabilities": {"tools": {"listChanged": False}},
+                "capabilities": {
+                    "tools": {"listChanged": False},
+                    "resources": {"subscribe": False, "listChanged": False},
+                    "prompts": {"listChanged": False},
+                },
                 "serverInfo": SERVER_INFO,
             },
         }
@@ -196,6 +355,25 @@ def handle_request(req):
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+    if method == "resources/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": _list_skill_resources()}}
+    if method == "resources/read":
+        params = req.get("params") if isinstance(req.get("params"), dict) else {}
+        try:
+            return {"jsonrpc": "2.0", "id": req_id, "result": _read_skill_resource(params.get("uri"))}
+        except ValueError as exc:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": str(exc)}}
+    if method == "prompts/list":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": PROMPTS}}
+    if method == "prompts/get":
+        params = req.get("params") if isinstance(req.get("params"), dict) else {}
+        prompt_args = params.get("arguments")
+        if not isinstance(prompt_args, dict):
+            prompt_args = {}
+        try:
+            return {"jsonrpc": "2.0", "id": req_id, "result": _get_prompt_result(params.get("name"), prompt_args)}
+        except ValueError as exc:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": str(exc)}}
     if method == "tools/call":
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
         tool_name = params.get("name")
@@ -369,6 +547,8 @@ class _McpHttpRequestHandler(BaseHTTPRequestHandler):
                     "server": SERVER_INFO,
                     "protocolVersion": PROTOCOL_VERSION,
                     "tools": len(TOOLS),
+                    "resources": len(_list_skill_resources()),
+                    "prompts": len(PROMPTS),
                 },
             )
             return

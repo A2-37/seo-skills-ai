@@ -61,11 +61,35 @@ All five tools advertise explicit MCP `2025-11-25` annotations (`readOnlyHint`, 
 | `seo_gsc` | `site_url: string` (required), `filter?: string` | `true` | `true` | Google Search Console Search Analytics. Returns `UNAVAILABLE` without local OAuth file. |
 | `seo_ga4` | `property_id?: string` | `true` | `true` | GA4 organic-search sessions. Returns `UNAVAILABLE` without local OAuth + `ga4_property_id`. |
 
-Every tool sets `destructiveHint: false`. The server implements `initialize` (with protocol version negotiation for `2025-11-25` down to `2024-11-05`), `notifications/initialized`, `ping`, `tools/list`, and `tools/call`.
+Every tool sets `destructiveHint: false`. The server implements `initialize` (with protocol version negotiation for `2025-11-25` down to `2024-11-05`), `notifications/initialized`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, and `prompts/get`.
 
 ---
 
-## 4. Provider-Specific Guides
+## 4. MCP Resources & Prompts (Zero Tool Bloat)
+
+Without adding any extra tool tokens to the 5-tool (`~483`-token) budget, `scripts/mcp_server.py` also exposes:
+
+- **27 Read-Only Skill Resources (`resources/list`, `resources/read`):** URI scheme `seoskills://skills/<name>` serving `skills/<name>/SKILL.md` as `text/markdown` (validated against `^[a-z0-9][a-z0-9-]{0,63}$` and strictly confined inside `skills/`).
+- **4 Structured Prompts (`prompts/list`, `prompts/get`):**
+  - `seo_full_audit` (`url`, required) — full technical, E-E-A-T, schema, and GEO audit workflow.
+  - `seo_schema_review` (`schema_json`, required) — 2026 Schema.org `@graph` validation.
+  - `seo_geo_citability` (`url`, required) — 130–170 word passage citability and AI search readiness review.
+  - `seo_llms_txt` (`url`, required) — `llms.txt` / `llms-full.txt` and AI crawler policy review.
+
+---
+
+## 5. CI-Ready Audit Output (`scripts/full_audit.py`)
+
+```bash
+python scripts/full_audit.py https://example.com --format markdown --fail-below 70
+python scripts/full_audit.py https://example.com --format sarif --fail-below 70 --out audit.sarif
+```
+
+`--out` writes stay inside `SEOSKILLS_OUT_DIR` / cwd (`scripts/path_safety.py`). Exit code `2` is returned when `status != "SUCCESS"` or `health_score < --fail-below`.
+
+---
+
+## 6. Provider-Specific Guides
 
 - **Anthropic Claude & Claude Code:** [docs/CLAUDE.md](./CLAUDE.md)
 - **OpenAI Codex & ChatGPT:** [docs/OPENAI.md](./OPENAI.md)

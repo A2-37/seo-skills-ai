@@ -9,6 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/onlineopti/seo-skills-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/onlineopti/seo-skills-ai/actions/workflows/ci.yml)
 [![Plugin Scanner](https://github.com/onlineopti/seo-skills-ai/actions/workflows/plugin-scan.yml/badge.svg)](https://github.com/onlineopti/seo-skills-ai/actions/workflows/plugin-scan.yml)
+[![MCP Gate](https://github.com/onlineopti/seo-skills-ai/actions/workflows/mcp-gate.yml/badge.svg)](https://github.com/onlineopti/seo-skills-ai/actions/workflows/mcp-gate.yml)
 [![Universal Agents](https://img.shields.io/badge/Agents-Claude%20%7C%20OpenAI%20Codex%20%7C%20Grok%20%7C%20Cursor%20%7C%20Antigravity%20%7C%20Cline-blue)](AGENTS.md)
 [![Open Spec](https://img.shields.io/badge/Spec-Agent%20Skills%20Standard-purple)](skills/)
 [![Documentation](https://img.shields.io/badge/Portal-seoskillsai.com-cyan)](https://seoskillsai.com)
@@ -34,10 +35,13 @@ Built upon the **Holistic Semantic SEO Framework**, **Google Information Gain Pa
 python scripts/mcp_server.py --http --host 127.0.0.1 --port 8765
 
 # Verify live Streamable HTTP server against xAI & cross-provider MCP rules (0 errors, 0 warnings, 0 info)
-npx @onlineopti/mcp-gate --http http://127.0.0.1:8765/mcp --provider xai
+npx @onlineopti/mcp-gate --http http://127.0.0.1:8765/mcp --provider xai --fail-on warn --check-determinism
+
+# CI-ready audit with SARIF v2.1.0 output and score threshold (exits 2 below threshold)
+python scripts/full_audit.py https://example.com --format sarif --fail-below 70 --out audit.sarif
 ```
 
-See [docs/MCP-INTEGRATION.md](./docs/MCP-INTEGRATION.md) for stdio, Streamable HTTP, and reverse-proxy deployment notes.
+The MCP server exposes 5 deterministic tools (`~483` tokens), **27 read-only skill resources** (`seoskills://skills/<name>`), and **4 structured prompts** (`seo_full_audit`, `seo_schema_review`, `seo_geo_citability`, `seo_llms_txt`), gated on every push by `.github/workflows/mcp-gate.yml`. See [docs/MCP-INTEGRATION.md](./docs/MCP-INTEGRATION.md) for stdio, Streamable HTTP, and reverse-proxy deployment notes.
 
 ---
 

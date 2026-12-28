@@ -9,7 +9,7 @@ const action = args[0];
 const target = args[1];
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, '..', '..');
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 function exists(p) {
   try {
@@ -56,7 +56,7 @@ Commands:
   add <cursor|claude|codex|all>   Copy package contents into cwd
   doctor                          python scripts/doctor.py
   setup                           python scripts/setup_runtime.py
-  audit <url>                     python scripts/full_audit.py <url>
+  audit <url> [args...]           python scripts/full_audit.py <url> (--format, --fail-below, --out)
   fix <url>                       python scripts/remediation_engine.py <url> (review-only)
   mcp [--http --port 8765]        python scripts/mcp_server.py (stdio or Streamable HTTP)
   export-tools [args...]          python scripts/provider_tools.py (claude | openai | xai)
@@ -97,10 +97,10 @@ if (action === 'doctor') {
   runPython('setup_runtime.py');
 } else if (action === 'audit') {
   if (!target) {
-    console.error('Usage: audit <url>');
+    console.error('Usage: audit <url> [--format json|markdown|sarif] [--fail-below <0-100>] [--out <path>]');
     process.exit(1);
   }
-  runPython('full_audit.py', [target]);
+  runPython('full_audit.py', args.slice(1));
 } else if (action === 'fix') {
   if (!target) {
     console.error('Usage: fix <url>  (prints review-only patches; never writes the repo)');

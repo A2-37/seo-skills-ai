@@ -185,3 +185,94 @@ def test_http_security_blocks_bad_origin_dns_rebinding_and_oversized_body(mcp_ht
         headers={"Content-Length": str(MAX_HTTP_BODY_BYTES + 1)},
     )
     assert status == 413
+
+
+def test_mcp_resources_and_prompts_handle_request_and_http(mcp_http_endpoint):
+    from scripts.mcp_server import handle_request
+
+    host, port = mcp_http_endpoint
+
+    # Capabilities expose tools, resources, and prompts.
+    init = handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    caps = init["result"]["capabilities"]
+    assert "tools" in caps and "resources" in caps and "prompts" in caps
+
+    # resources/list returns all 27 skill resources via handle_request and HTTP.
+    res_list = handle_request({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})
+    resources = res_list["result"]["resources"]
+    assert len(resources) == 27
+    assert all(r["uri"].startswith("seoskills://skills/") and r["mimeType"] == "text/markdown" for r in resources)
+
+    list_body = json.dumps({"jsonrpc": "2.0", "id": 20, "method": "resources/list"}).encode("utf-8")
+    status, _, raw = _request(host, port, "POST", "/mcp", body=list_body)
+    assert status == 200
+    assert len(json.loads(raw.decode("utf-8"))["result"]["resources"]) == 27
+
+    # resources/read serves valid skill markdown and blocks traversal/unknown URIs.
+    read_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "resources/read",
+            "params": {"uri": "seoskills://skills/seo-audit"},
+        }
+    ).encode("utf-8")
+    status, _, raw = _request(host, port, "POST", "/mcp", body=read_body)
+    assert status == 200
+    contents = json.loads(raw.decode("utf-8"))["result"]["contents"]
+    assert len(contents) == 1
+    assert contents[0]["uri"] == "seoskills://skills/seo-audit"
+    assert "name:" in contents[0]["text"]
+
+    for bad_uri in (
+        "seoskills://skills/../README.md",
+        "seoskills://skills/does-not-exist",
+        "file:///etc/passwd",
+    ):
+        err_resp = handle_request(
+            {"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": bad_uri}}
+        )
+        assert err_resp["error"]["code"] == -32602
+
+    # prompts/list returns 4 prompts; prompts/get validates required args.
+    prompts_body = json.dumps({"jsonrpc": "2.0", "id": 30, "method": "prompts/list"}).encode("utf-8")
+    status, _, raw = _request(host, port, "POST", "/mcp", body=prompts_body)
+    assert status == 200
+    prompts = json.loads(raw.decode("utf-8"))["result"]["prompts"]
+    assert [p["name"] for p in prompts] == [
+        "seo_full_audit",
+        "seo_schema_review",
+        "seo_geo_citability",
+        "seo_llms_txt",
+    ]
+
+    get_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 31,
+            "method": "prompts/get",
+            "params": {"name": "seo_full_audit", "arguments": {"url": "https://example.com"}},
+        }
+    ).encode("utf-8")
+    status, _, raw = _request(host, port, "POST", "/mcp", body=get_body)
+    assert status == 200
+    prompt_res = json.loads(raw.decode("utf-8"))["result"]
+    assert "https://example.com" in prompt_res["messages"][0]["content"]["text"]
+
+    missing_arg = handle_request(
+        {"jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": {"name": "seo_full_audit", "arguments": {}}}
+    )
+    assert missing_arg["error"]["code"] == -32602
+
+    unknown_prompt = handle_request(
+        {"jsonrpc": "2.0", "id": 5, "method": "prompts/get", "params": {"name": "nope", "arguments": {}}}
+    )
+    assert unknown_prompt["error"]["code"] == -32602
+
+    # /healthz reports resources and prompts counts alongside tools.
+    status, _, raw = _request(host, port, "GET", "/healthz")
+    assert status == 200
+    health = json.loads(raw.decode("utf-8"))
+    assert health["tools"] == 5
+    assert health["resources"] == 27
+    assert health["prompts"] == 4

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.5.0] - 2026-12-29
+
+### Added
+- **MCP Gate CI Workflow (`.github/workflows/mcp-gate.yml`):** SHA-pinned `onlineopti/mcp-gate@v0.5.0` gate that launches `scripts/mcp_server.py --http` and validates `--provider xai --fail-on warn --check-determinism` on every push and PR.
+- **Native MCP Resources & Prompts (`scripts/mcp_server.py`):** Exposes all 27 `SKILL.md` specs via read-only `resources/list` + `resources/read` (`seoskills://skills/<name>`, traversal-hardened) and 4 structured workflows via `prompts/list` + `prompts/get` (`seo_full_audit`, `seo_schema_review`, `seo_geo_citability`, `seo_llms_txt`) while keeping the 5-tool (`~483`-token) footprint unchanged.
+- **CI-Ready Audit CLI (`scripts/full_audit.py`):** Added `--format json|markdown|sarif` (SARIF v2.1.0), `--fail-below <0-100>` (exit code `2` on threshold failure), and `path_safety.py`-guarded `--out`. CLI wrapper `packages/cli/index.mjs` now forwards extra flags for `audit`.
+- **Python Packaging Entry Points (`pyproject.toml`):** Added `[build-system]` (`setuptools`) and console scripts (`seoskills-mcp`, `seoskills-audit`, `seoskills-tools`).
+- **Tests:** Extended `tests/test_mcp_http.py` for resources/prompts and added `tests/test_full_audit_cli.py`.
+
+### Fixed
+- **Actions Tab Hygiene (`.github/workflows/ci-macos.yml`):** Removed the weekly `schedule:` trigger so GitHub's hosted macOS arm64 runner capacity timeouts no longer produce scheduled red failures; manual `workflow_dispatch` remains available.
+
+---
+
 ## [1.4.0] - 2026-12-25
 
 ### Added
